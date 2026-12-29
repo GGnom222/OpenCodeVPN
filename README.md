@@ -112,11 +112,13 @@ OpenCode ──► локальный роутер :3000 ──► Xray (SOCKS 1
 ```powershell
 python -m pip install pyinstaller pillow pystray pyyaml
 python -m PyInstaller --noconfirm --clean "OpenCode VPN.spec"
+python -m PyInstaller --noconfirm --clean "OpenCodeVPN Setup.spec"
 .\install_shortcut.ps1
 ```
 
-Готовый `OpenCode VPN.exe` появится в `dist\`. Для запуска из исходников без
-сборки: `python opencode_vpn_gui.py`.
+Готовый `OpenCode VPN.exe` появится в `dist\`, установщик —
+`dist\OpenCodeVPN-Setup-2.2.4.exe` (собирается после приложения). Для запуска
+из исходников без сборки: `python opencode_vpn_gui.py`.
 
 ## Публикация и секреты
 
