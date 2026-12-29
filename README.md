@@ -1,152 +1,63 @@
-<div align="center">
-
 # OpenCode VPN
 
-**Автоматическая ротация VPN-узлов для OpenCode — без ручного переключения при 429**
+Утилита для Windows, чтобы не переключать VPN-узлы руками, когда OpenCode упирается в лимит бесплатной модели. При ответе `429 FreeUsageLimitError` она переводит локальный Xray на следующий рабочий узел подписки и повторяет запрос уже с другого IP.
 
-[![Version](https://img.shields.io/badge/version-2.2.4-2ea043?style=flat-square)](https://github.com/GGnom222/OpenCodeVPN/releases)
-[![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/GGnom222/OpenCodeVPN/releases)
-[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![OpenCode](https://img.shields.io/badge/OpenCode-plugin-6E56CF?style=flat-square)](https://opencode.ai/)
-
-[**Скачать установщик**](https://github.com/GGnom222/OpenCodeVPN/releases/latest) · [Возможности](#возможности) · [Установка](#установка) · [Сборка](#сборка-из-исходников)
-
-</div>
-
----
-
-## Что это
-
-**OpenCode VPN** — панель управления локальным Xray-роутером для OpenCode.
-Когда бесплатная модель отвечает `429 FreeUsageLimitError`, приложение само
-переключает Xray на следующий рабочий узел активной подписки и повторяет
-запрос уже с новым IP.
-
-> Дневной лимит конкретной модели (`daily free limit`) ротацией не обходится —
-> это серверное ограничение OpenCode.
-
-## Возможности
-
-- **Авто-ротация при 429** — два независимых контура: плагин OpenCode и
-  резервный watcher самого приложения.
-- **Узлы** — список с поиском и TCP-пингом, ручное подключение,
-  «Подключить лучший узел» с автоматическим failover, запуск OpenCode CLI
-  через выбранный узел.
-- **Подписки** — VLESS / VMess / Trojan / Shadowsocks в форматах plain,
-  base64, Clash YAML и Xray JSON. Автообновление по расписанию, срок действия
-  и трафик из `Subscription-Userinfo`, уведомления об окончании срока и
-  лимите трафика, backoff при ошибках загрузки.
-- **Надёжность** — watchdog портов и IP каждые 30 секунд, быстрое
-  переподключение после сна или смены сети, перезапуск упавшего роутера,
-  временное исключение нерабочих узлов, сохранение состояния
-  «VPN должен быть включён» между перезапусками.
-- **Безопасность** — ссылки подписок в `settings.json` шифруются Windows
-  DPAPI, URL маскируются в памяти и логах, диагностический архив собирается
-  без токенов.
-- **Диагностика** — проверка роутера, Xray, плагина, интернета, подписки и
-  текущего IP; у каждой проблемы есть причина и кнопка исправления.
-  Экспорт/импорт настроек и проверка обновлений по URL манифеста.
-
-## Как это работает
-
-```text
-OpenCode ──► локальный роутер :3000 ──► Xray (SOCKS 10808 / HTTP 10809) ──► интернет
-                    │
-                    ├─ плагин vpn-rotate.ts: перехватывает 429 и ротирует узел
-                    └─ OpenCode VPN GUI: следит за логом и ротирует как резерв
-```
-
-1. **Плагин OpenCode** (`vpn-rotate.ts`) перехватывает `429` в десктопном
-   приложении и Rune, выбирает следующий рабочий узел и повторяет запрос.
-2. **OpenCode VPN GUI** следит за логом OpenCode и запускает ту же ротацию,
-   если плагин не сработал.
-
-Кнопка **«Сменить IP»** запускает ротацию вручную тем же скриптом
-`vpn-rotate.ps1`.
+Дневной лимит конкретной модели (`daily free limit`) так не обойти: он считается на стороне OpenCode, смена IP на него не влияет.
 
 ## Установка
 
-**Требования:** Windows 10/11 (x64). Node.js, OpenCode Router и Xray-core уже
-входят в установщик. Для работы плагина и запросов через VPN нужен
-установленный OpenCode.
+Скачать `OpenCodeVPN-Setup-2.2.4.exe` из [Releases](https://github.com/GGnom222/OpenCodeVPN/releases/latest) и запустить. Нужна Windows 10/11 x64 и установленный OpenCode.
 
-1. Скачайте установщик `OpenCodeVPN-Setup-2.2.4.exe` со страницы
-   [Releases](https://github.com/GGnom222/OpenCodeVPN/releases/latest).
-2. Запустите его — приложение установится в
-   `%LOCALAPPDATA%\Programs\OpenCodeVPN` вместе с готовым runtime
-   (Node.js, OpenCode Router, Xray) в подпапке `runtime`, ярлыки появятся на
-   рабочем столе и в меню «Пуск».
-3. Запустите **OpenCode VPN** и добавьте ссылку подписки в разделе
-   **«Подписки»**. Плагин OpenCode при необходимости устанавливается
-   автоматически при первом запуске.
+Установщик весит около 90 МБ, потому что несёт с собой Node.js 22, OpenCode Router и Xray с geo-базами. Доставлять их отдельно не нужно.
 
-Если на компьютере уже есть старая установка роутера в
-`%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`, приложение продолжит
-использовать её; на чистой системе запускается встроенный runtime из папки
-установки.
+По умолчанию всё ставится в `%LOCALAPPDATA%\Programs\OpenCodeVPN`, рядом появляется папка `runtime` с начинкой. Ярлыки создаются на рабочем столе и в меню «Пуск».
 
-Для первого запуска без GUI можно заранее задать переменную окружения
-`OPENCODE_VPN_SUBSCRIPTION_URL`.
+После первого запуска:
 
-## Разделы приложения
+1. Открыть вкладку «Подписки» и добавить ссылку. Подходят VLESS, VMess, Trojan и Shadowsocks в форматах plain, base64, Clash YAML и Xray JSON.
+2. На вкладке «Узлы» пропинговать список и выбрать узел вручную или нажать «Подключить лучший узел».
 
-| Раздел | Что умеет |
-| --- | --- |
-| **Обзор** | Состояние подключения, IP через VPN, авто-ротация, история ротаций, быстрые настройки и живой журнал. |
-| **Узлы** | Список узлов активной подписки, поиск, TCP-пинг, ручное подключение, выбор лучшего узла, запуск OpenCode CLI через VPN. |
-| **Подписки** | Добавление, обновление, переключение и удаление подписок; срок действия, трафик и ошибки загрузки. |
-| **Диагностика** | Проверка всех компонентов, исправление проблем, экспорт/импорт настроек, диагностический ZIP без токенов, проверка обновлений. |
-| **Журнал** | События приложения, ротаций и фоновых процессов; фильтр, очистка и открытие файла лога. |
+Авто-ротация включена по умолчанию, при желании её можно выключить на «Обзоре». Плагин для OpenCode (`vpn-rotate.ts`) при первом запуске сам копируется в `%USERPROFILE%\.config\opencode\plugins\`.
 
-## Файлы и состояние
+Если на машине уже был роутер в `%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`, приложение продолжит использовать его, а не встроенный runtime. Это чтобы не ломать существующие установки.
 
-Приложение хранит состояние локально в `%LOCALAPPDATA%\OpenCodeVPN`;
-в репозиторий эти файлы не попадают.
+## Что умеет
 
-| Путь | Назначение |
-| --- | --- |
-| `%LOCALAPPDATA%\OpenCodeVPN\settings.json` | Настройки; ссылки подписок зашифрованы DPAPI. |
-| `%LOCALAPPDATA%\OpenCodeVPN\subscription-active.json` | Активная подписка для скрипта ротации (открытый JSON). |
-| `%LOCALAPPDATA%\OpenCodeVPN\rotate-state.json` | Состояние ротаций. |
-| `%LOCALAPPDATA%\OpenCodeVPN\bad-nodes.json` | Временно нерабочие узлы. |
-| `%LOCALAPPDATA%\OpenCodeVPN\opencode-vpn.log` | Журнал GUI (ротация по 2 МБ, 5 копий). |
-| `%USERPROFILE%\.config\opencode\plugins\vpn-rotate.ts` | Плагин OpenCode. |
+- Ротация при 429: плагин ловит ошибку в OpenCode, GUI на всякий случай следит за логом и ротирует сам, если плагин не сработал. Кнопка «Сменить IP» делает то же вручную.
+- Узлы: поиск, TCP-пинг, ручное подключение, выбор лучшего узла по задержке, переключение при падении текущего, запуск OpenCode CLI через выбранный узел.
+- Подписки: несколько штук, обновление по расписанию, остаток трафика и срок действия из `Subscription-Userinfo`, уведомления об окончании, повторные попытки при ошибках загрузки.
+- Присмотр за подключением: раз в 30 секунд проверяет порты и IP, перезапускает упавший роутер, восстанавливает VPN после сна или смены сети и помнит, что он должен быть включён.
+- Диагностика: проверяет роутер, Xray, плагин, интернет и текущий IP, показывает причину проблемы. Там же экспорт и импорт настроек, сбор логов в zip без токенов и проверка обновлений.
+- Ссылки подписок в `settings.json` зашифрованы через Windows DPAPI, в логах URL маскируются.
 
-## Сборка из исходников
+Роутер слушает порт 3000, Xray поднимает SOCKS на 10808 и HTTP на 10809.
 
-Нужны Python 3.11+, Node.js 22 и OpenCode Router с Xray, а также зависимости:
+## Где лежат данные
+
+Всё состояние хранится в `%LOCALAPPDATA%\OpenCodeVPN`:
+
+- `settings.json` — настройки, ссылки подписок зашифрованы DPAPI
+- `subscription-active.json` — активная подписка для скрипта ротации, открытый JSON
+- `rotate-state.json` и `bad-nodes.json` — состояние ротаций и временно исключённые узлы
+- `opencode-vpn.log` — журнал GUI
+
+В репозиторий эти файлы не попадают, они перечислены в `.gitignore`.
+
+## Сборка
+
+Нужны Python 3.11+, Node.js 22 и OpenCode Router с Xray в `%LOCALAPPDATA%\Temp\opencode`. Другие пути можно передать `build_runtime.py` через `--node-dir` и `--router-dir`.
 
 ```powershell
 python -m pip install pyinstaller pillow pystray pyyaml
 python build_runtime.py
 python -m PyInstaller --noconfirm --clean "OpenCode VPN.spec"
 python -m PyInstaller --noconfirm --clean "OpenCodeVPN Setup.spec"
-.\install_shortcut.ps1
 ```
 
-`build_runtime.py` собирает `build\OpenCodeVPN-runtime.zip` с Node.js 22,
-минимальным набором `node_modules` и Xray из стандартной папки
-`%LOCALAPPDATA%\Temp\opencode` (пути можно задать через `--node-dir` и
-`--router-dir`). Готовый `OpenCode VPN.exe` появится в `dist\`, установщик —
-`dist\OpenCodeVPN-Setup-2.2.4.exe` (собирается после приложения). Для запуска
-из исходников без сборки: `python opencode_vpn_gui.py`.
+`build_runtime.py` собирает `build\OpenCodeVPN-runtime.zip`: Node.js, Xray и только те пакеты из `node_modules`, которые реально нужны серверу роутера (express, cors, better-sqlite3, tsx и их зависимости). После сборки `OpenCode VPN.exe` и установщик лежат в `dist\`. Запустить из исходников без сборки: `python opencode_vpn_gui.py`.
 
-## Публикация и секреты
+## Ограничения
 
-В репозиторий не входят локальные файлы состояния из
-`%LOCALAPPDATA%\OpenCodeVPN` (`settings.json`, `subscription-active.json`,
-`rotate-state.json`, `bad-nodes.json`, логи), а также `build/`, `dist/`,
-`__pycache__/` и локальные бэкапы — они перечислены в `.gitignore`.
-Ссылка на подписку вводится в GUI и хранится в `settings.json` в
-зашифрованном виде; в исходниках ссылок и токенов нет.
+GUI управляет только локальным Xray, который поднимает роутер. Системный VPN, `zapret2-gui` и настройки OpenCode он не трогает. После удаления подписки её узлы остаются в базе роутера, просто перестают показываться в приложении.
 
-## Важно
-
-GUI управляет только локальным Xray роутера. Системный VPN, `zapret2-gui` и
-исходные настройки OpenCode не изменяются. При удалении подписки её узлы
-остаются в базе роутера, но пропадают из приложения.
-
-Если роутер не запускается автоматически, проверьте папку
-`%LOCALAPPDATA%\Programs\OpenCodeVPN\runtime` (или старую
-`%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`).
-Подробности запуска пишутся в `data\gui-router.log` внутри папки роутера.
+Если роутер не запускается, смотреть стоит в `data\gui-router.log` внутри его папки: встроенного `...\OpenCodeVPN\runtime\OpenCode-Router` или старого `%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`.
