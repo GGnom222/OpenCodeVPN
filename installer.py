@@ -9,11 +9,15 @@ import sys
 import threading
 import time
 import tkinter as tk
+import zipfile
 from pathlib import Path
 from tkinter import filedialog
 
 APP_NAME = "OpenCode VPN"
 EXE_NAME = "OpenCode VPN.exe"
+RUNTIME_ARCHIVE_NAME = "OpenCodeVPN-runtime.zip"
+ROUTER_DIR_NAME = "OpenCode-Router"
+RUNTIME_DIR_NAME = "runtime"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 BG = "#0B1018"
@@ -32,7 +36,7 @@ SUCCESS = "#34D399"
 DANGER = "#F87171"
 FONT = "Segoe UI"
 
-WINDOW_W, WINDOW_H = 640, 604
+WINDOW_W, WINDOW_H = 640, 654
 BODY_PAD = 28
 
 
@@ -96,21 +100,71 @@ def make_shortcut(link: Path, target: Path) -> None:
     )
 
 
+def install_runtime(target_dir: Path, report) -> None:
+    archive = asset_path(RUNTIME_ARCHIVE_NAME)
+    if not archive.is_file():
+        raise RuntimeError("В установщике отсутствует архив компонентов")
+    final = target_dir / RUNTIME_DIR_NAME
+    staging = target_dir / (RUNTIME_DIR_NAME + ".new")
+    backup = target_dir / (RUNTIME_DIR_NAME + ".old")
+    for path in (staging, backup):
+        if path.exists():
+            shutil.rmtree(path)
+    staging.mkdir(parents=True)
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            members = bundle.infolist()
+            total = sum(max(info.file_size, 1) for info in members) or 1
+            done = 0
+            next_report = 0
+            root = staging.resolve()
+            for info in members:
+                dest = (staging / info.filename).resolve()
+                if dest != root and root not in dest.parents:
+                    raise RuntimeError("Некорректный путь в архиве компонентов")
+                bundle.extract(info, staging)
+                done += max(info.file_size, 1)
+                if done >= next_report:
+                    report(48 + min(34, int(done * 34 / total)), "Устанавливаю компоненты…")
+                    next_report = done + total // 20
+        old_data = final / ROUTER_DIR_NAME / "data"
+        if old_data.is_dir():
+            new_data = staging / ROUTER_DIR_NAME / "data"
+            if new_data.exists():
+                shutil.rmtree(new_data)
+            shutil.copytree(old_data, new_data, ignore=shutil.ignore_patterns("*.log"))
+        if final.exists():
+            os.replace(final, backup)
+        os.replace(staging, final)
+    except Exception:
+        if not final.exists() and backup.exists():
+            try:
+                os.replace(backup, final)
+            except OSError:
+                pass
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
+
+
 def perform_install(target_dir: Path, progress=None) -> Path:
     def report(percent: int, text: str) -> None:
         if progress:
             progress(percent, text)
 
-    report(12, "Создаю папку установки…")
+    report(8, "Создаю папку установки…")
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / EXE_NAME
     incoming = target.with_name(target.name + ".new")
+    incoming.unlink(missing_ok=True)
     try:
-        report(32, "Копирую приложение…")
+        report(18, "Копирую приложение…")
         shutil.copy2(asset_path(EXE_NAME), incoming)
-        report(64, "Завершаю копирование…")
+        report(42, "Завершаю копирование…")
         os.replace(incoming, target)
-        report(78, "Создаю ярлыки…")
+        report(46, "Устанавливаю компоненты…")
+        install_runtime(target_dir, report)
+        report(86, "Создаю ярлыки…")
         desktop = known_folder("Desktop", "OCVPN_DESKTOP_DIR")
         programs = known_folder("Programs", "OCVPN_PROGRAMS_DIR")
         make_shortcut(desktop / f"{APP_NAME}.lnk", target)
@@ -349,6 +403,7 @@ class InstallerApp:
         rows.pack(fill="x", padx=16, pady=12)
         for text in (
             "Приложение OpenCode VPN 2.2.4",
+            "OpenCode Router, Xray и Node.js — в комплекте",
             "Ярлыки на рабочем столе и в меню «Пуск»",
             "Плагин ротации для OpenCode — автоматически при первом запуске",
         ):

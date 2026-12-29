@@ -66,17 +66,24 @@ OpenCode ──► локальный роутер :3000 ──► Xray (SOCKS 1
 
 ## Установка
 
-**Требования:** Windows 10/11, установленный OpenCode Router с локальным Xray
-(папка `%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`, Node.js 22).
+**Требования:** Windows 10/11 (x64). Node.js, OpenCode Router и Xray-core уже
+входят в установщик. Для работы плагина и запросов через VPN нужен
+установленный OpenCode.
 
 1. Скачайте установщик `OpenCodeVPN-Setup-2.2.4.exe` со страницы
    [Releases](https://github.com/GGnom222/OpenCodeVPN/releases/latest).
 2. Запустите его — приложение установится в
-   `%LOCALAPPDATA%\Programs\OpenCodeVPN`, ярлыки появятся на рабочем столе и
-   в меню «Пуск».
+   `%LOCALAPPDATA%\Programs\OpenCodeVPN` вместе с готовым runtime
+   (Node.js, OpenCode Router, Xray) в подпапке `runtime`, ярлыки появятся на
+   рабочем столе и в меню «Пуск».
 3. Запустите **OpenCode VPN** и добавьте ссылку подписки в разделе
    **«Подписки»**. Плагин OpenCode при необходимости устанавливается
    автоматически при первом запуске.
+
+Если на компьютере уже есть старая установка роутера в
+`%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`, приложение продолжит
+использовать её; на чистой системе запускается встроенный runtime из папки
+установки.
 
 Для первого запуска без GUI можно заранее задать переменную окружения
 `OPENCODE_VPN_SUBSCRIPTION_URL`.
@@ -107,16 +114,20 @@ OpenCode ──► локальный роутер :3000 ──► Xray (SOCKS 1
 
 ## Сборка из исходников
 
-Нужны Python 3.11+ и зависимости:
+Нужны Python 3.11+, Node.js 22 и OpenCode Router с Xray, а также зависимости:
 
 ```powershell
 python -m pip install pyinstaller pillow pystray pyyaml
+python build_runtime.py
 python -m PyInstaller --noconfirm --clean "OpenCode VPN.spec"
 python -m PyInstaller --noconfirm --clean "OpenCodeVPN Setup.spec"
 .\install_shortcut.ps1
 ```
 
-Готовый `OpenCode VPN.exe` появится в `dist\`, установщик —
+`build_runtime.py` собирает `build\OpenCodeVPN-runtime.zip` с Node.js 22,
+минимальным набором `node_modules` и Xray из стандартной папки
+`%LOCALAPPDATA%\Temp\opencode` (пути можно задать через `--node-dir` и
+`--router-dir`). Готовый `OpenCode VPN.exe` появится в `dist\`, установщик —
 `dist\OpenCodeVPN-Setup-2.2.4.exe` (собирается после приложения). Для запуска
 из исходников без сборки: `python opencode_vpn_gui.py`.
 
@@ -136,6 +147,6 @@ GUI управляет только локальным Xray роутера. Си
 остаются в базе роутера, но пропадают из приложения.
 
 Если роутер не запускается автоматически, проверьте папку
-`%LOCALAPPDATA%\Temp\opencode\OpenCode-Router` и наличие Node.js 22.
-Подробности запуска пишутся в
-`%LOCALAPPDATA%\Temp\opencode\OpenCode-Router\data\gui-router.log`.
+`%LOCALAPPDATA%\Programs\OpenCodeVPN\runtime` (или старую
+`%LOCALAPPDATA%\Temp\opencode\OpenCode-Router`).
+Подробности запуска пишутся в `data\gui-router.log` внутри папки роутера.

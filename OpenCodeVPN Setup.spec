@@ -7,6 +7,9 @@ ROOT = Path(SPECPATH)
 APP_EXE = Path(os.environ.get('OPENCODE_VPN_APP_EXE', str(ROOT / 'dist' / 'OpenCode VPN.exe')))
 if not APP_EXE.exists():
     raise SystemExit(f'Сначала соберите приложение: не найден {APP_EXE}')
+RUNTIME_ZIP = Path(os.environ.get('OPENCODE_VPN_RUNTIME_ZIP', str(ROOT / 'build' / 'OpenCodeVPN-runtime.zip')))
+if not RUNTIME_ZIP.exists():
+    raise SystemExit(f'Сначала соберите компоненты: не найден {RUNTIME_ZIP} (python build_runtime.py)')
 
 a = Analysis(
     [str(ROOT / 'installer.py')],
@@ -15,6 +18,7 @@ a = Analysis(
     datas=[
         (str(ROOT / 'assets' / 'app.ico'), '.'),
         (str(ROOT / 'assets' / 'banner.png'), '.'),
+        (str(RUNTIME_ZIP), '.'),
     ],
     hiddenimports=[],
     hookspath=[],

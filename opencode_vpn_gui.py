@@ -48,12 +48,22 @@ AUTOSTART_NAME = "OpenCodeVPN"
 WINDOW_TITLE = "OpenCode VPN — панель управления"
 SINGLE_INSTANCE_MUTEX = "Local\\OpenCodeVPN_Gui_SingleInstance"
 SINGLE_INSTANCE_HANDLE: int | None = None
-ROUTER_DIR = Path(
-    os.environ.get(
-        "OPENCODE_ROUTER_DIR",
-        str(LOCAL_APPDATA / "Temp" / "opencode" / "OpenCode-Router"),
-    )
-)
+def resolve_router_dir() -> Path:
+    override = os.environ.get("OPENCODE_ROUTER_DIR")
+    if override:
+        return Path(override)
+    legacy = LOCAL_APPDATA / "Temp" / "opencode" / "OpenCode-Router"
+    if legacy.exists():
+        return legacy
+    if getattr(sys, "frozen", False):
+        # The installer ships Node.js, OpenCode Router and Xray inside runtime/.
+        bundled = Path(sys.executable).resolve().parent / "runtime" / "OpenCode-Router"
+        if bundled.exists():
+            return bundled
+    return legacy
+
+
+ROUTER_DIR = resolve_router_dir()
 DB_PATH = ROUTER_DIR / "data" / "opencode-vpn.db"
 PROXY_HTTP_PORT = 10809
 PROXY_SOCKS_PORT = 10808
