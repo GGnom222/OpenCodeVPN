@@ -1423,6 +1423,8 @@ def translate_reason(reason: str) -> str:
         return "лимит 429 (плагин)"
     if value.startswith("retry-"):
         return "лимит 429 (повтор)"
+    if value.startswith("auto-continue"):
+        return "авто-продолжение"
     return reason or "—"
 
 
@@ -2033,7 +2035,7 @@ class OpenCodeVpnGui:
     def build_ui(self) -> None:
         self.root.title(WINDOW_TITLE)
         self.root.geometry("1360x880")
-        self.root.minsize(1280, 800)
+        self.root.minsize(1280, 720)
         icon_path = resource_path("assets/app.ico")
         if icon_path.exists():
             try:
@@ -2272,7 +2274,7 @@ class OpenCodeVpnGui:
         history_headings = {
             "time": "Время", "nodes": "Узел", "ip": "IP", "reason": "Причина", "result": "Итог",
         }
-        history_widths = {"time": 105, "nodes": 105, "ip": 195, "reason": 130, "result": 45}
+        history_widths = {"time": 100, "nodes": 100, "ip": 190, "reason": 140, "result": 55}
         for column in history_columns:
             self.history_tree.heading(column, text=history_headings[column])
             self.history_tree.column(column, width=history_widths[column], anchor="w")
