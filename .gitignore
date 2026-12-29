@@ -1,0 +1,30 @@
+# Local runtime state and secrets (never commit)
+settings.json
+subscription-active.json
+rotate-state.json
+bad-nodes.json
+*.log
+*.log.*
+*.tmp
+.env
+.env.*
+
+# Local backups
+*backup*.py
+opencode_vpn_gui.v*.py
+opencode_vpn_gui.original*.py
+*.bak
+
+# Build artifacts and local binaries
+__pycache__/
+*.py[cod]
+build/
+build_*/
+dist/
+*.exe
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
