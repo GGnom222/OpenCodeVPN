@@ -12,6 +12,8 @@ a = Analysis(
         (str(ROOT / 'opencode-vpn-auto.ps1'), '.'),
         (str(ROOT / 'vpn-rotate.ps1'), '.'),
         (str(ROOT / 'vpn-rotate.ts'), '.'),
+        (str(ROOT / 'assets' / 'app.ico'), 'assets'),
+        (str(ROOT / 'assets' / 'logo-64.png'), 'assets'),
     ],
     hiddenimports=[
         'vpn_extras',

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 import vpn_extras as vx
@@ -92,7 +93,11 @@ UI_SIDEBAR = "#090D15"
 UI_SURFACE = "#121A27"
 UI_SURFACE_2 = "#1A2436"
 UI_SURFACE_3 = "#223049"
-UI_BORDER = "#22304A"
+UI_BORDER = "#1B2639"
+UI_INPUT = "#0E1522"
+UI_NAV_ACTIVE = "#131C2C"
+UI_NAV_HOVER = "#0D131E"
+UI_DIVIDER = "#141C2A"
 UI_TEXT = "#E8EEF9"
 UI_MUTED = "#8391A8"
 UI_ACCENT = "#5B8CFF"
@@ -104,6 +109,8 @@ UI_SUCCESS_SOFT = "#123125"
 UI_DANGER = "#F87171"
 UI_DANGER_SOFT = "#3B1A20"
 UI_WARNING = "#FBBF24"
+UI_FONT = "Segoe UI"
+UI_FONT_SEMIBOLD = ("Segoe UI Semibold", 10)
 
 LINK_PREFIXES = ("vless://", "vmess://", "trojan://", "ss://")
 
@@ -1409,6 +1416,24 @@ def translate_reason(reason: str) -> str:
     return reason or "—"
 
 
+def rounded_polygon(canvas: tk.Canvas, x1: float, y1: float, x2: float, y2: float, r: float, **kwargs: Any):
+    r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    points = [
+        x1 + r, y1, x1 + r, y1, x2 - r, y1, x2 - r, y1, x2, y1,
+        x2, y1 + r, x2, y1 + r, x2, y2 - r, x2, y2 - r, x2, y2,
+        x2 - r, y2, x2 - r, y2, x1 + r, y2, x1 + r, y2, x1, y2,
+        x1, y2 - r, x1, y2 - r, x1, y1 + r, x1, y1 + r, x1, y1,
+    ]
+    return canvas.create_polygon(points, smooth=True, splinesteps=32, **kwargs)
+
+
+def widget_bg(widget: tk.Misc, fallback: str = UI_BG) -> str:
+    try:
+        return str(widget.cget("bg"))
+    except Exception:
+        return fallback
+
+
 class ToggleSwitch(tk.Canvas):
     """Small canvas switch bound to a BooleanVar."""
 
@@ -1428,7 +1453,7 @@ class ToggleSwitch(tk.Canvas):
     def _draw(self) -> None:
         self.delete("all")
         enabled = bool(self.variable.get())
-        track = UI_ACCENT if enabled else "#2E3B54"
+        track = UI_ACCENT if enabled else "#2A3750"
         radius = 11.0
         self.create_oval(1, 1, 1 + 2 * radius, 1 + 2 * radius, fill=track, outline=track)
         self.create_oval(45 - 2 * radius, 1, 45, 1 + 2 * radius, fill=track, outline=track)
@@ -1438,15 +1463,357 @@ class ToggleSwitch(tk.Canvas):
         self.create_oval(center_x - knob, 12 - knob, center_x + knob, 12 + knob, fill="#FFFFFF", outline="#FFFFFF")
 
 
-def make_card(parent: tk.Misc, **kwargs: Any) -> tk.Frame:
-    options: dict[str, Any] = {
-        "bg": UI_SURFACE,
-        "highlightbackground": UI_BORDER,
-        "highlightthickness": 1,
-        "bd": 0,
+class Card(tk.Frame):
+    """Frame with a rounded painted backdrop, matching the installer cards."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        *,
+        fill: str = UI_SURFACE,
+        outline: str = UI_BORDER,
+        radius: int = 12,
+        **kwargs: Any,
+    ):
+        super().__init__(parent, bg=widget_bg(parent), highlightthickness=0, bd=0, **kwargs)
+        self._fill = fill
+        self._outline = outline
+        self._radius = radius
+        self._backdrop = tk.Canvas(self, bg=widget_bg(parent), highlightthickness=0, bd=0)
+        self._backdrop.place(x=0, y=0, relwidth=1, relheight=1)
+        self.bind("<Configure>", self._paint_backdrop)
+
+    def _paint_backdrop(self, _event: tk.Event | None = None) -> None:
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 8 or height < 8:
+            return
+        canvas = self._backdrop
+        canvas.delete("all")
+        rounded_polygon(
+            canvas, 1, 1, width - 1, height - 1, self._radius, fill=self._outline, outline=""
+        )
+        rounded_polygon(
+            canvas, 2, 2, width - 2, height - 2, self._radius - 1, fill=self._fill, outline=""
+        )
+
+
+def make_card(parent: tk.Misc, **kwargs: Any) -> Card:
+    return Card(parent, **kwargs)
+
+
+class PillButton(tk.Canvas):
+    """Rounded canvas button with hover, pressed, focus and disabled states."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        text: str,
+        command: Callable[[], Any] | None = None,
+        *,
+        kind: str = "secondary",
+        width: int | None = None,
+        height: int = 38,
+        padx: int = 15,
+        font: tuple[Any, ...] = UI_FONT_SEMIBOLD,
+    ):
+        self._parent_bg = widget_bg(parent)
+        self._fixed_width = width
+        self._padx = padx
+        self._bh = height
+        self._text = text
+        self.command = command
+        self.kind = kind
+        self._font = font
+        self._font_obj = tkfont.Font(root=parent, font=font)
+        self._hover = False
+        self._pressed = False
+        self._focused = False
+        self._enabled = True
+        self._bw = self._measure(text)
+        super().__init__(
+            parent, width=self._bw, height=height, bg=self._parent_bg,
+            highlightthickness=0, bd=0, takefocus=1, cursor="hand2",
+        )
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<FocusIn>", self._on_focus_in)
+        self.bind("<FocusOut>", self._on_focus_out)
+        self.bind("<Return>", self._on_key)
+        self.bind("<KeyPress-space>", self._on_key)
+        self._draw()
+
+    def _measure(self, text: str) -> int:
+        if self._fixed_width:
+            return self._fixed_width
+        return max(48, self._font_obj.measure(text) + 2 * self._padx)
+
+    def _palette(self) -> tuple[str, str, str]:
+        if self.kind == "primary":
+            if not self._enabled:
+                return "#243453", "#31466C", "#71809A"
+            if self._pressed:
+                return UI_ACCENT_DARK, UI_ACCENT_DARK, "#FFFFFF"
+            if self._hover:
+                return UI_ACCENT_HOVER, UI_ACCENT_HOVER, "#FFFFFF"
+            return UI_ACCENT, UI_ACCENT, "#FFFFFF"
+        if self.kind == "danger":
+            if not self._enabled:
+                return self._parent_bg, self._parent_bg, "#6B5B62"
+            if self._pressed:
+                return "#3A252E", "#3A252E", "#FFD5D5"
+            if self._hover:
+                return "#2E2028", "#2E2028", "#FFC2C2"
+            return "#251A21", "#251A21", "#F0A3A3"
+        if self.kind == "ghost":
+            if not self._enabled:
+                return self._parent_bg, self._parent_bg, "#54627A"
+            if self._pressed:
+                return "#1D283C", "#1D283C", UI_TEXT
+            if self._hover:
+                return "#161F2F", "#161F2F", UI_TEXT
+            return self._parent_bg, self._parent_bg, "#9DB0D2"
+        if not self._enabled:
+            return self._parent_bg, self._parent_bg, "#54627A"
+        if self._pressed:
+            return "#25344C", "#25344C", UI_TEXT
+        if self._hover:
+            return "#1E2A3D", "#1E2A3D", UI_TEXT
+        return "#17202F", "#17202F", "#D3DCEC"
+
+    def _draw(self) -> None:
+        self.delete("all")
+        fill, outline, fg = self._palette()
+        radius = 11
+        inset = 3 if (self._focused and self._enabled) else 1
+        if inset > 1:
+            rounded_polygon(self, 0, 0, self._bw, self._bh, radius + 2, fill=UI_ACCENT_SOFT, outline="")
+        rounded_polygon(
+            self, inset, inset, self._bw - inset, self._bh - inset, radius, fill=outline, outline=""
+        )
+        rounded_polygon(
+            self, inset + 1, inset + 1, self._bw - inset - 1, self._bh - inset - 1,
+            radius - 1, fill=fill, outline="",
+        )
+        self.create_text(self._bw / 2, self._bh / 2 - 0.5, text=self._text, fill=fg, font=self._font)
+
+    def invoke(self) -> None:
+        if self._enabled and self.command is not None:
+            self.command()
+
+    def configure(self, cnf: Any = None, **kw: Any) -> Any:
+        if isinstance(cnf, dict):
+            kw = {**cnf, **kw}
+            cnf = None
+        state = kw.pop("state", None)
+        text = kw.pop("text", None)
+        redraw = False
+        if text is not None:
+            self._text = str(text)
+            self._bw = self._measure(self._text)
+            super().configure(width=self._bw)
+            redraw = True
+        if state is not None:
+            self._enabled = str(state).lower() != "disabled"
+            self._pressed = False
+            super().configure(cursor="hand2" if self._enabled else "arrow")
+            redraw = True
+        if kw:
+            super().configure(**kw)
+        if redraw:
+            self._draw()
+        return None
+
+    config = configure
+
+    def cget(self, key: str) -> Any:
+        if key == "text":
+            return self._text
+        if key == "state":
+            return "normal" if self._enabled else "disabled"
+        return super().cget(key)
+
+    def _on_enter(self, _event: tk.Event | None = None) -> None:
+        self._hover = True
+        self._draw()
+
+    def _on_leave(self, _event: tk.Event | None = None) -> None:
+        self._hover = False
+        self._pressed = False
+        self._draw()
+
+    def _on_press(self, _event: tk.Event | None = None) -> None:
+        if self._enabled:
+            self._pressed = True
+            self.focus_set()
+            self._draw()
+
+    def _inside(self) -> bool:
+        x, y = self.winfo_pointerxy()
+        return (
+            0 <= x - self.winfo_rootx() < self._bw
+            and 0 <= y - self.winfo_rooty() < self._bh
+        )
+
+    def _on_release(self, _event: tk.Event | None = None) -> None:
+        was_pressed = self._pressed
+        self._pressed = False
+        self._draw()
+        if was_pressed and self._enabled and self._inside():
+            self.invoke()
+
+    def _on_key(self, _event: tk.Event | None = None) -> str:
+        if self._enabled:
+            self.invoke()
+        return "break"
+
+    def _on_focus_in(self, _event: tk.Event | None = None) -> None:
+        self._focused = True
+        self._draw()
+
+    def _on_focus_out(self, _event: tk.Event | None = None) -> None:
+        self._focused = False
+        self._draw()
+
+
+def make_button(
+    parent: tk.Misc,
+    text: str,
+    command: Callable[[], Any] | None,
+    style: str = "TButton",
+    **kwargs: Any,
+) -> PillButton:
+    kinds = {
+        "Accent.TButton": "primary",
+        "BigAccent.TButton": "primary",
+        "Danger.TButton": "danger",
+        "Ghost.TButton": "ghost",
     }
-    options.update(kwargs)
-    return tk.Frame(parent, **options)
+    kind = kinds.get(style, "secondary")
+    if style == "BigAccent.TButton":
+        kwargs.setdefault("height", 44)
+        kwargs.setdefault("padx", 22)
+        kwargs.setdefault("font", ("Segoe UI Semibold", 11))
+    return PillButton(parent, text, command, kind=kind, **kwargs)
+
+
+class RoundEntry(tk.Canvas):
+    """Rounded input; key bindings are forwarded to the inner Entry."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        textvariable: tk.StringVar | None = None,
+        width: int = 220,
+        height: int = 38,
+    ):
+        self._bw = width
+        self._bh = height
+        self._focused = False
+        super().__init__(
+            parent, width=width, height=height, bg=widget_bg(parent),
+            highlightthickness=0, bd=0,
+        )
+        self._entry = tk.Entry(
+            self, textvariable=textvariable, bg=UI_INPUT, fg=UI_TEXT,
+            insertbackground=UI_TEXT, selectbackground=UI_ACCENT_SOFT,
+            selectforeground=UI_TEXT, relief="flat", bd=0, highlightthickness=0,
+            font=(UI_FONT, 10),
+        )
+        self._window = self.create_window(
+            12, height / 2, anchor="w", window=self._entry, height=height - 14
+        )
+        self._entry.bind("<FocusIn>", self._on_focus_in, add="+")
+        self._entry.bind("<FocusOut>", self._on_focus_out, add="+")
+        tk.Canvas.bind(self, "<Configure>", self._on_configure)
+        tk.Canvas.bind(self, "<Button-1>", lambda _event: self._entry.focus_set())
+        self._draw()
+
+    def bind(self, sequence: str | None = None, func: Any = None, add: Any = None) -> Any:
+        return self._entry.bind(sequence, func, add=add)
+
+    def _on_configure(self, event: tk.Event) -> None:
+        self._bw, self._bh = event.width, event.height
+        self.coords(self._window, 12, event.height / 2)
+        self.itemconfigure(self._window, width=max(10, event.width - 24), height=max(10, event.height - 14))
+        self._draw()
+
+    def _on_focus_in(self, _event: tk.Event) -> None:
+        self._focused = True
+        self._draw()
+
+    def _on_focus_out(self, _event: tk.Event) -> None:
+        self._focused = False
+        self._draw()
+
+    def focus_set(self) -> None:
+        self._entry.focus_set()
+
+    def _draw(self) -> None:
+        self.delete("bg")
+        outline = UI_ACCENT if self._focused else UI_BORDER
+        id_border = rounded_polygon(
+            self, 1, 1, self._bw - 1, self._bh - 1, 11, fill=outline, outline="", tags="bg"
+        )
+        id_fill = rounded_polygon(
+            self, 2, 2, self._bw - 2, self._bh - 2, 10, fill=UI_INPUT, outline="", tags="bg"
+        )
+        self.tag_lower(id_border)
+        self.tag_lower(id_fill)
+        self.tag_lower(self._window)
+
+
+class NavButton(tk.Canvas):
+    """Sidebar navigation pill with hover and active states."""
+
+    def __init__(self, parent: tk.Misc, icon: str, label: str, command: Callable[[], Any]):
+        self._icon = icon
+        self._label = label
+        self.command = command
+        self._active = False
+        self._hover = False
+        super().__init__(
+            parent, height=40, bg=widget_bg(parent, UI_SIDEBAR),
+            highlightthickness=0, bd=0, cursor="hand2",
+        )
+        self.bind("<Configure>", lambda _event: self._draw())
+        self.bind("<Button-1>", lambda _event: self.command())
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Return>", lambda _event: self.command())
+
+    def set_active(self, active: bool) -> None:
+        if self._active != active:
+            self._active = active
+            self._draw()
+
+    def _on_enter(self, _event: tk.Event | None = None) -> None:
+        self._hover = True
+        self._draw()
+
+    def _on_leave(self, _event: tk.Event | None = None) -> None:
+        self._hover = False
+        self._draw()
+
+    def _draw(self) -> None:
+        self.delete("all")
+        width = max(self.winfo_width(), 20)
+        height = max(self.winfo_height(), 20)
+        if self._active:
+            rounded_polygon(self, 1, 1, width - 1, height - 1, 10, fill=UI_NAV_ACTIVE, outline="")
+        elif self._hover:
+            rounded_polygon(self, 1, 1, width - 1, height - 1, 10, fill=UI_NAV_HOVER, outline="")
+        icon_color = "#C6D2E6" if self._active else ("#9BA9C0" if self._hover else "#6F7F99")
+        text_color = UI_TEXT if (self._active or self._hover) else UI_MUTED
+        self.create_text(
+            22, height / 2, text=self._icon, fill=icon_color,
+            font=("Segoe UI Symbol", 10, "bold" if self._active else "normal"),
+        )
+        self.create_text(
+            44, height / 2 - 0.5, text=self._label, fill=text_color, anchor="w",
+            font=("Segoe UI Semibold", 10) if self._active else (UI_FONT, 10),
+        )
 
 
 class OpenCodeVpnGui:
@@ -1585,84 +1952,53 @@ class OpenCodeVpnGui:
 
         self.root.configure(bg=UI_BG)
         base_font = ("Segoe UI", 10)
-        semibold = ("Segoe UI Semibold", 10)
         style.configure(".", background=UI_BG, foreground=UI_TEXT, font=base_font, troughcolor=UI_SURFACE_2)
         style.configure("TFrame", background=UI_BG)
         style.configure("TLabel", background=UI_BG, foreground=UI_TEXT, font=base_font)
 
         style.configure(
-            "TButton", font=semibold, padding=(14, 8), background=UI_SURFACE_2,
-            foreground=UI_TEXT, bordercolor=UI_BORDER, focuscolor=UI_SURFACE_2,
-            lightcolor=UI_SURFACE_2, darkcolor=UI_SURFACE_2,
+            "Modern.TSpinbox", fieldbackground=UI_INPUT, foreground=UI_TEXT,
+            insertcolor=UI_TEXT, bordercolor=UI_BORDER, lightcolor=UI_INPUT,
+            darkcolor=UI_INPUT, arrowcolor=UI_MUTED, arrowsize=12, padding=(8, 6),
         )
         style.map(
-            "TButton",
-            background=[("pressed", UI_SURFACE_3), ("active", "#243149"), ("disabled", UI_SURFACE)],
-            foreground=[("disabled", UI_MUTED), ("active", UI_TEXT)],
-            bordercolor=[("active", "#30405F")],
-        )
-        for name, background, foreground, border, hover, pressed in (
-            ("Accent.TButton", UI_ACCENT, "#FFFFFF", UI_ACCENT, UI_ACCENT_HOVER, UI_ACCENT_DARK),
-            ("BigAccent.TButton", UI_ACCENT, "#FFFFFF", UI_ACCENT, UI_ACCENT_HOVER, UI_ACCENT_DARK),
-            ("Danger.TButton", "#3B1E26", "#FFB4B4", "#5C2C36", "#4A2630", "#2E161C"),
-            ("Ghost.TButton", UI_SURFACE, UI_MUTED, UI_BORDER, UI_SURFACE_2, UI_SURFACE_3),
-        ):
-            style.configure(
-                name, font=semibold, padding=(14, 8), background=background,
-                foreground=foreground, bordercolor=border, focuscolor=background,
-                lightcolor=background, darkcolor=background,
-            )
-            style.map(
-                name,
-                background=[("pressed", pressed), ("active", hover), ("disabled", UI_SURFACE_2)],
-                foreground=[("disabled", UI_MUTED)],
-                bordercolor=[("active", hover)],
-            )
-        style.configure("BigAccent.TButton", font=("Segoe UI Semibold", 11), padding=(20, 11))
-        style.configure("Danger.TButton", padding=(14, 11), font=("Segoe UI Semibold", 10))
-
-        style.configure(
-            "Modern.TEntry", fieldbackground=UI_SURFACE_2, foreground=UI_TEXT,
-            insertcolor=UI_TEXT, bordercolor=UI_BORDER, lightcolor=UI_SURFACE_2,
-            darkcolor=UI_SURFACE_2, padding=8,
-        )
-        style.map(
-            "Modern.TEntry",
+            "Modern.TSpinbox",
             bordercolor=[("focus", UI_ACCENT)],
             lightcolor=[("focus", UI_ACCENT)],
             darkcolor=[("focus", UI_ACCENT)],
+            arrowcolor=[("active", UI_TEXT)],
         )
-        style.configure(
-            "Modern.TSpinbox", fieldbackground=UI_SURFACE_2, foreground=UI_TEXT,
-            insertcolor=UI_TEXT, bordercolor=UI_BORDER, lightcolor=UI_SURFACE_2,
-            darkcolor=UI_SURFACE_2, arrowcolor=UI_MUTED, padding=6,
-        )
-        style.map("Modern.TSpinbox", bordercolor=[("focus", UI_ACCENT)])
 
         style.configure(
             "Modern.Treeview", background=UI_SURFACE, fieldbackground=UI_SURFACE,
-            foreground=UI_TEXT, rowheight=34, bordercolor=UI_SURFACE,
-            lightcolor=UI_SURFACE, darkcolor=UI_SURFACE, font=base_font,
+            foreground=UI_TEXT, rowheight=36, bordercolor=UI_SURFACE, borderwidth=0,
+            relief="flat", lightcolor=UI_SURFACE, darkcolor=UI_SURFACE,
+            font=(UI_FONT, 10),
         )
         style.configure(
-            "Modern.Treeview.Heading", background=UI_SURFACE_2, foreground=UI_MUTED,
-            font=("Segoe UI Semibold", 9), padding=(8, 7), relief="flat",
-            bordercolor=UI_SURFACE_2, lightcolor=UI_SURFACE_2, darkcolor=UI_SURFACE_2,
+            "Modern.Treeview.Heading", background=UI_SURFACE, foreground=UI_MUTED,
+            font=("Segoe UI Semibold", 9), padding=(10, 6), relief="flat",
+            bordercolor=UI_SURFACE, lightcolor=UI_SURFACE, darkcolor=UI_SURFACE,
         )
         style.map(
-            "Modern.Treeview.Heading", background=[("active", UI_SURFACE_3)],
+            "Modern.Treeview.Heading",
+            background=[("active", UI_SURFACE)],
+            foreground=[("active", UI_TEXT)],
         )
         style.map(
             "Modern.Treeview",
-            background=[("selected", "#23395F")],
+            background=[("selected", "#1C2A42")],
             foreground=[("selected", "#FFFFFF")],
         )
         style.configure(
-            "Vertical.TScrollbar", background=UI_SURFACE_2, troughcolor=UI_SURFACE,
-            bordercolor=UI_SURFACE, arrowcolor=UI_MUTED, lightcolor=UI_SURFACE_2,
-            darkcolor=UI_SURFACE_2, relief="flat", gripcount=0,
+            "Vertical.TScrollbar", background="#24324B", troughcolor=UI_SURFACE,
+            bordercolor=UI_SURFACE, arrowcolor=UI_MUTED, lightcolor="#24324B",
+            darkcolor="#24324B", arrowsize=11, relief="flat", gripcount=0, borderwidth=0,
         )
-        style.map("Vertical.TScrollbar", background=[("active", UI_SURFACE_3)])
+        style.map(
+            "Vertical.TScrollbar",
+            background=[("active", "#31466C"), ("pressed", UI_ACCENT)],
+        )
 
     def apply_dark_titlebar(self) -> None:
         if os.name != "nt":
@@ -1671,7 +2007,14 @@ class OpenCodeVpnGui:
             self.root.update_idletasks()
             hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
             enabled = ctypes.c_int(1)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(enabled), ctypes.sizeof(enabled))
+            for attribute in (20, 19):
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(enabled), ctypes.sizeof(enabled)
+                )
+            corner = ctypes.c_int(2)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner)
+            )
         except Exception:
             pass
 
@@ -1681,6 +2024,12 @@ class OpenCodeVpnGui:
         self.root.title(WINDOW_TITLE)
         self.root.geometry("1360x880")
         self.root.minsize(1140, 720)
+        icon_path = resource_path("assets/app.ico")
+        if icon_path.exists():
+            try:
+                self.root.iconbitmap(default=str(icon_path))
+            except tk.TclError:
+                pass
         self.configure_style()
         self.apply_dark_titlebar()
 
@@ -1694,13 +2043,15 @@ class OpenCodeVpnGui:
 
         topbar = tk.Frame(self.main, bg=UI_BG)
         topbar.pack(fill=tk.X, padx=26, pady=(20, 14))
+        heading = tk.Frame(topbar, bg=UI_BG)
+        heading.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Label(
-            topbar, textvariable=self.title_var, bg=UI_BG, fg=UI_TEXT,
-            font=("Segoe UI Semibold", 22),
+            heading, textvariable=self.title_var, bg=UI_BG, fg=UI_TEXT,
+            font=("Segoe UI Semibold", 23),
         ).pack(anchor="w")
         tk.Label(
-            topbar, textvariable=self.subtitle_var, bg=UI_BG, fg=UI_MUTED,
-            font=("Segoe UI", 10),
+            heading, textvariable=self.subtitle_var, bg=UI_BG, fg=UI_MUTED,
+            font=(UI_FONT, 10),
         ).pack(anchor="w", pady=(2, 0))
 
         self.page_host = tk.Frame(self.main, bg=UI_BG)
@@ -1734,82 +2085,70 @@ class OpenCodeVpnGui:
 
     def build_sidebar(self) -> None:
         brand = tk.Frame(self.sidebar, bg=UI_SIDEBAR)
-        brand.pack(fill=tk.X, padx=18, pady=(22, 18))
-        logo = tk.Canvas(brand, width=38, height=38, bg=UI_SIDEBAR, highlightthickness=0)
-        logo.pack(side=tk.LEFT)
-        logo.create_oval(1, 1, 37, 37, fill=UI_ACCENT, outline=UI_ACCENT)
-        logo.create_text(19, 19, text="OC", fill="#FFFFFF", font=("Segoe UI Semibold", 11))
+        brand.pack(fill=tk.X, padx=16, pady=(24, 18))
+        logo_path = resource_path("assets/logo-64.png")
+        self._brand_logo: tk.PhotoImage | None = None
+        if logo_path.exists():
+            try:
+                self._brand_logo = tk.PhotoImage(file=str(logo_path))
+                tk.Label(brand, image=self._brand_logo, bg=UI_SIDEBAR, bd=0).pack(side=tk.LEFT)
+            except tk.TclError:
+                self._brand_logo = None
+        if self._brand_logo is None:
+            logo = tk.Canvas(brand, width=48, height=48, bg=UI_SIDEBAR, highlightthickness=0)
+            logo.pack(side=tk.LEFT)
+            rounded_polygon(logo, 1, 1, 47, 47, 13, fill=UI_ACCENT, outline="")
+            logo.create_text(24, 24, text="OC", fill="#FFFFFF", font=("Segoe UI Semibold", 12))
         names = tk.Frame(brand, bg=UI_SIDEBAR)
-        names.pack(side=tk.LEFT, padx=(10, 0))
-        tk.Label(names, text="OpenCode VPN", bg=UI_SIDEBAR, fg=UI_TEXT, font=("Segoe UI Semibold", 13)).pack(anchor="w")
-        tk.Label(names, text="панель управления", bg=UI_SIDEBAR, fg=UI_MUTED, font=("Segoe UI", 9)).pack(anchor="w")
+        names.pack(side=tk.LEFT, padx=(8, 0))
+        tk.Label(
+            names, text="OpenCode VPN", bg=UI_SIDEBAR, fg=UI_TEXT,
+            font=("Segoe UI Semibold", 13),
+        ).pack(anchor="w")
+        tk.Label(
+            names, text="панель управления", bg=UI_SIDEBAR, fg=UI_MUTED, font=(UI_FONT, 9),
+        ).pack(anchor="w")
 
-        tk.Frame(self.sidebar, bg="#141C2B", height=1).pack(fill=tk.X, padx=18, pady=(0, 12))
+        tk.Frame(self.sidebar, bg=UI_DIVIDER, height=1).pack(fill=tk.X, padx=18, pady=(0, 14))
 
-        self.nav_items: dict[str, dict[str, tk.Widget]] = {}
+        self.nav_items: dict[str, NavButton] = {}
         nav_buttons = (
-            ("overview", "◉  Обзор"),
-            ("nodes", "▦  Узлы"),
-            ("subs", "◎  Подписки"),
-            ("diag", "✚  Диагностика"),
-            ("log", "≡  Журнал"),
+            ("overview", "◉", "Обзор"),
+            ("nodes", "▦", "Узлы"),
+            ("subs", "◎", "Подписки"),
+            ("diag", "✚", "Диагностика"),
+            ("log", "≡", "Журнал"),
         )
-        for key, label in nav_buttons:
-            row = tk.Frame(self.sidebar, bg=UI_SIDEBAR, cursor="hand2")
-            row.pack(fill=tk.X, padx=12, pady=2)
-            bar = tk.Frame(row, width=3, bg=UI_SIDEBAR)
-            bar.pack(side=tk.LEFT, fill=tk.Y)
-            text = tk.Label(
-                row, text=label, bg=UI_SIDEBAR, fg=UI_MUTED, font=("Segoe UI", 10),
-                anchor="w", padx=12, pady=9, cursor="hand2",
+        for key, icon, label in nav_buttons:
+            item = NavButton(
+                self.sidebar, icon, label, lambda page_key=key: self.show_page(page_key)
             )
-            text.pack(side=tk.LEFT, fill=tk.X, expand=True)
-            for widget in (row, bar, text):
-                widget.bind("<Button-1>", lambda _event, page_key=key: self.show_page(page_key))
-            row.bind("<Enter>", lambda _event, page_key=key: self._nav_hover(page_key, True))
-            row.bind("<Leave>", lambda _event, page_key=key: self._nav_hover(page_key, False))
-            text.bind("<Enter>", lambda _event, page_key=key: self._nav_hover(page_key, True))
-            text.bind("<Leave>", lambda _event, page_key=key: self._nav_hover(page_key, False))
-            self.nav_items[key] = {"row": row, "bar": bar, "label": text}
+            item.pack(fill=tk.X, padx=12, pady=3)
+            self.nav_items[key] = item
 
         footer = tk.Frame(self.sidebar, bg=UI_SIDEBAR)
         footer.pack(side=tk.BOTTOM, fill=tk.X, padx=18, pady=18)
-        tk.Frame(footer, bg="#141C2B", height=1).pack(fill=tk.X, pady=(0, 14))
+        tk.Frame(footer, bg=UI_DIVIDER, height=1).pack(fill=tk.X, pady=(0, 14))
         router_row = tk.Frame(footer, bg=UI_SIDEBAR)
         router_row.pack(fill=tk.X)
         self.router_dot = tk.Canvas(router_row, width=10, height=10, bg=UI_SIDEBAR, highlightthickness=0)
         self.router_dot.pack(side=tk.LEFT, padx=(0, 8))
         self.router_dot_id = self.router_dot.create_oval(1, 1, 9, 9, fill=UI_MUTED, outline="")
         tk.Label(
-            router_row, textvariable=self.status_var, bg=UI_SIDEBAR, fg=UI_MUTED, font=("Segoe UI", 9),
+            router_row, textvariable=self.status_var, bg=UI_SIDEBAR, fg=UI_MUTED,
+            font=(UI_FONT, 9),
         ).pack(side=tk.LEFT)
         tk.Label(
-            footer, text=f"OpenCode VPN {APP_VERSION}", bg=UI_SIDEBAR, fg="#4A5872",
-            font=("Segoe UI", 9),
-        ).pack(anchor="w", pady=(14, 0))
-
-    def _nav_hover(self, page_key: str, entering: bool) -> None:
-        if self.current_page == page_key:
-            return
-        item = self.nav_items.get(page_key)
-        if not item:
-            return
-        item["row"].configure(bg="#131C2C" if entering else UI_SIDEBAR)
-        item["label"].configure(bg="#131C2C" if entering else UI_SIDEBAR)
+            footer, text=f"v{APP_VERSION}", bg=UI_SIDEBAR, fg="#41506A",
+            font=(UI_FONT, 9),
+        ).pack(anchor="w", pady=(12, 0))
 
     def show_page(self, page_key: str) -> None:
         if page_key not in self.pages:
             return
         self.current_page = page_key
         for key, item in self.nav_items.items():
-            active = key == page_key
-            item["row"].configure(bg="#17233A" if active else UI_SIDEBAR)
-            item["label"].configure(
-                bg="#17233A" if active else UI_SIDEBAR,
-                fg=UI_TEXT if active else UI_MUTED,
-                font=("Segoe UI Semibold", 10) if active else ("Segoe UI", 10),
-            )
-            item["bar"].configure(bg=UI_ACCENT if active else UI_SIDEBAR)
+            item.set_active(key == page_key)
         title, subtitle = PAGE_TITLES[page_key]
         self.title_var.set(title)
         self.subtitle_var.set(subtitle)
@@ -1824,11 +2163,17 @@ class OpenCodeVpnGui:
         tk.Label(
             card, text=caption.upper(), bg=UI_SURFACE, fg=UI_MUTED,
             font=("Segoe UI Semibold", 8),
-        ).pack(anchor="w", padx=16, pady=(13, 0))
-        tk.Label(
+        ).pack(anchor="w", padx=18, pady=(14, 0))
+        value_label = tk.Label(
             card, textvariable=variable, bg=UI_SURFACE, fg=UI_TEXT,
-            font=("Segoe UI Semibold", 12), anchor="w", justify="left", wraplength=220,
-        ).pack(anchor="w", padx=16, pady=(4, 13))
+            font=("Segoe UI Semibold", 12), anchor="w", justify="left", wraplength=200,
+        )
+        value_label.pack(anchor="w", padx=18, pady=(4, 15))
+        card.bind(
+            "<Configure>",
+            lambda event, label=value_label: label.configure(wraplength=max(90, event.width - 36)),
+            add="+",
+        )
         return card
 
     def build_overview_tab(self, parent: tk.Frame) -> None:
@@ -1836,49 +2181,49 @@ class OpenCodeVpnGui:
         hero.pack(fill=tk.X)
 
         left = tk.Frame(hero, bg=UI_SURFACE)
-        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=22, pady=18)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=24, pady=20)
         state_row = tk.Frame(left, bg=UI_SURFACE)
         state_row.pack(anchor="w")
         self.hero_dot = tk.Canvas(state_row, width=10, height=10, bg=UI_SURFACE, highlightthickness=0)
         self.hero_dot.pack(side=tk.LEFT, padx=(0, 8))
         self.hero_dot_id = self.hero_dot.create_oval(1, 1, 9, 9, fill=UI_MUTED, outline="")
         self.hero_state_label = tk.Label(
-            state_row, textvariable=self.hero_state_var, bg=UI_SURFACE, fg=UI_MUTED,
+            state_row, textvariable=self.hero_state_var, bg=UI_SURFACE, fg=UI_TEXT,
             font=("Segoe UI Semibold", 10),
         )
         self.hero_state_label.pack(side=tk.LEFT)
         tk.Label(
-            left, textvariable=self.hero_sub_var, bg=UI_SURFACE, fg=UI_MUTED, font=("Segoe UI", 10),
-        ).pack(anchor="w", pady=(7, 0))
+            left, textvariable=self.hero_sub_var, bg=UI_SURFACE, fg=UI_MUTED, font=(UI_FONT, 10),
+        ).pack(anchor="w", pady=(8, 0))
         tk.Label(
             left, text="IP ЧЕРЕЗ VPN", bg=UI_SURFACE, fg=UI_MUTED, font=("Segoe UI Semibold", 8),
-        ).pack(anchor="w", pady=(12, 0))
+        ).pack(anchor="w", pady=(14, 0))
         tk.Label(
-            left, textvariable=self.ip_var, bg=UI_SURFACE, fg=UI_ACCENT,
-            font=("Consolas", 24, "bold"),
-        ).pack(anchor="w")
+            left, textvariable=self.ip_var, bg=UI_SURFACE, fg=UI_TEXT,
+            font=("Consolas", 26, "bold"),
+        ).pack(anchor="w", pady=(2, 0))
 
         right = tk.Frame(hero, bg=UI_SURFACE)
-        right.pack(side=tk.RIGHT, padx=22, pady=18)
+        right.pack(side=tk.RIGHT, padx=24, pady=20)
         buttons = tk.Frame(right, bg=UI_SURFACE)
         buttons.pack(anchor="e")
-        self.rotate_button = ttk.Button(
-            buttons, text="Сменить IP", command=self.rotate_now, style="BigAccent.TButton",
+        self.rotate_button = make_button(
+            buttons, "Сменить IP", self.rotate_now, "BigAccent.TButton", width=160, height=44,
         )
-        self.rotate_button.pack(side=tk.LEFT, padx=(0, 8))
-        self.disconnect_button = ttk.Button(
-            buttons, text="Отключить VPN", command=self.disconnect_vpn, style="Danger.TButton",
+        self.rotate_button.pack(side=tk.LEFT, padx=(0, 10))
+        self.disconnect_button = make_button(
+            buttons, "Отключить VPN", self.disconnect_vpn, "Danger.TButton", width=150, height=44,
         )
         self.disconnect_button.pack(side=tk.LEFT)
         buttons2 = tk.Frame(right, bg=UI_SURFACE)
-        buttons2.pack(anchor="e", pady=(8, 0))
-        ttk.Button(
-            buttons2, text="Обновить статус", command=lambda: self.refresh_status(),
-            style="Ghost.TButton",
+        buttons2.pack(anchor="e", pady=(10, 0))
+        make_button(
+            buttons2, "Обновить статус", lambda: self.refresh_status(), "Ghost.TButton",
+            height=36, padx=14,
         ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            buttons2, text="Запустить роутер", command=self.start_router_from_gui,
-            style="Ghost.TButton",
+        make_button(
+            buttons2, "Запустить роутер", self.start_router_from_gui, "Ghost.TButton",
+            height=36, padx=14,
         ).pack(side=tk.LEFT)
 
         stats = tk.Frame(parent, bg=UI_BG)
@@ -1893,7 +2238,7 @@ class OpenCodeVpnGui:
         )
         for column, (caption, variable) in enumerate(stat_cards):
             card = self._stat_card(stats, caption, variable)
-            card.grid(row=0, column=column, sticky="ew", padx=(0, 12) if column < 3 else 0)
+            card.grid(row=0, column=column, sticky="nsew", padx=(0, 12) if column < 3 else 0)
 
         bottom = tk.Frame(parent, bg=UI_BG)
         bottom.pack(fill=tk.BOTH, expand=True, pady=(12, 0))
@@ -1991,7 +2336,7 @@ class OpenCodeVpnGui:
             ("Запустить OpenCode CLI", self.start_opencode, "TButton"),
         )
         for text, command, button_style in buttons:
-            button = ttk.Button(inner, text=text, command=command, style=button_style)
+            button = make_button(inner, text, command, button_style, height=38, padx=14)
             button.pack(side=tk.LEFT, padx=(0, 8))
             if text == "Подключить выбранный":
                 self.connect_button = button
@@ -2035,12 +2380,12 @@ class OpenCodeVpnGui:
         tk.Label(
             search_row, text="Поиск", bg=UI_SURFACE, fg=UI_MUTED, font=("Segoe UI", 9),
         ).grid(row=0, column=0, sticky="w", padx=(0, 8))
-        search_entry = ttk.Entry(search_row, textvariable=self.search_var, style="Modern.TEntry")
+        search_entry = RoundEntry(search_row, textvariable=self.search_var, width=240)
         search_entry.grid(row=0, column=1, sticky="ew")
         search_entry.bind("<Return>", lambda _event: self.filter_tree())
-        ttk.Button(
-            search_row, text="Найти", command=self.filter_tree, style="TButton",
-        ).grid(row=0, column=2, padx=(8, 0))
+        make_button(
+            search_row, "Найти", self.filter_tree, "TButton", height=38, padx=18,
+        ).grid(row=0, column=2, padx=(10, 0))
 
         tree_card = make_card(parent)
         tree_card.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
@@ -2083,17 +2428,18 @@ class OpenCodeVpnGui:
         tk.Label(
             form, text="Название", bg=UI_SURFACE, fg=UI_MUTED, font=("Segoe UI", 9),
         ).grid(row=0, column=0, sticky="w", padx=(0, 8))
-        ttk.Entry(form, textvariable=self.sub_name_var, style="Modern.TEntry", width=24).grid(
+        RoundEntry(form, textvariable=self.sub_name_var, width=210).grid(
             row=0, column=1, sticky="ew", padx=(0, 16),
         )
         tk.Label(
-            form, text="Ссылка на подписку", bg=UI_SURFACE, fg=UI_MUTED, font=("Segoe UI", 9),
+            form, text="Ссылка на подписку", bg=UI_SURFACE, fg=UI_MUTED, font=(UI_FONT, 9),
         ).grid(row=0, column=2, sticky="w", padx=(0, 8))
-        url_entry = ttk.Entry(form, textvariable=self.sub_url_var, style="Modern.TEntry")
+        url_entry = RoundEntry(form, textvariable=self.sub_url_var, width=320)
         url_entry.grid(row=0, column=3, sticky="ew", padx=(0, 12))
         url_entry.bind("<Return>", lambda _event: self.add_subscription())
-        ttk.Button(
-            form, text="Добавить и загрузить", command=self.add_subscription, style="Accent.TButton",
+        make_button(
+            form, "Добавить и загрузить", self.add_subscription, "Accent.TButton",
+            height=38, padx=16,
         ).grid(row=0, column=4, sticky="e")
         tk.Label(
             add_card,
@@ -2147,17 +2493,17 @@ class OpenCodeVpnGui:
 
         actions = tk.Frame(list_card, bg=UI_SURFACE)
         actions.grid(row=3, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 14))
-        ttk.Button(
-            actions, text="Сделать активной", command=self.activate_selected_subscription,
-            style="Accent.TButton",
+        make_button(
+            actions, "Сделать активной", self.activate_selected_subscription,
+            "Accent.TButton", height=38, padx=15,
         ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            actions, text="Обновить подписку", command=self.refresh_selected_subscription,
-            style="TButton",
+        make_button(
+            actions, "Обновить подписку", self.refresh_selected_subscription,
+            "TButton", height=38, padx=15,
         ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            actions, text="Удалить", command=self.delete_selected_subscription,
-            style="Danger.TButton",
+        make_button(
+            actions, "Удалить", self.delete_selected_subscription,
+            "Danger.TButton", height=38, padx=15,
         ).pack(side=tk.LEFT)
         tk.Label(
             actions, text="Ротация и узел «Подключить» используют активную подписку",
@@ -2171,21 +2517,16 @@ class OpenCodeVpnGui:
         toolbar.pack(fill=tk.X)
         inner = tk.Frame(toolbar, bg=UI_SURFACE)
         inner.pack(fill=tk.X, padx=16, pady=12)
-        ttk.Button(
-            inner, text="Проверить всё", command=self.run_diagnostics, style="Accent.TButton",
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            inner, text="Экспорт настроек", command=self.export_settings_file, style="TButton",
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            inner, text="Импорт настроек", command=self.import_settings_file, style="TButton",
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            inner, text="Проверить обновления", command=self.check_for_updates, style="TButton",
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(
-            inner, text="Экспорт диагностики", command=self.export_diagnostics_file, style="TButton",
-        ).pack(side=tk.LEFT)
+        for text, command, button_style in (
+            ("Проверить всё", self.run_diagnostics, "Accent.TButton"),
+            ("Экспорт настроек", self.export_settings_file, "TButton"),
+            ("Импорт настроек", self.import_settings_file, "TButton"),
+            ("Проверить обновления", self.check_for_updates, "TButton"),
+            ("Экспорт диагностики", self.export_diagnostics_file, "TButton"),
+        ):
+            make_button(
+                inner, text, command, button_style, height=38, padx=15,
+            ).pack(side=tk.LEFT, padx=(0, 8))
 
         summary_card = make_card(parent)
         summary_card.pack(fill=tk.X, pady=(12, 0))
@@ -2214,10 +2555,11 @@ class OpenCodeVpnGui:
                 anchor="w", justify="left", wraplength=760,
             )
             detail.grid(row=1, column=1, sticky="w")
-            fix_button = ttk.Button(
-                frame, text="", style="Ghost.TButton", state=tk.DISABLED,
-                command=lambda check_key=key: self.diag_fix(check_key),
+            fix_button = make_button(
+                frame, "", lambda check_key=key: self.diag_fix(check_key), "Ghost.TButton",
+                height=36, padx=14,
             )
+            fix_button.configure(state=tk.DISABLED)
             fix_button.grid(row=0, column=2, rowspan=2, sticky="e", padx=(12, 0))
             fix_button.grid_remove()
             self.diag_rows[key] = {
@@ -2234,20 +2576,21 @@ class OpenCodeVpnGui:
         tk.Label(
             toolbar_inner, text="Фильтр", bg=UI_SURFACE, fg=UI_MUTED, font=("Segoe UI", 9),
         ).pack(side=tk.LEFT, padx=(0, 8))
-        filter_entry = ttk.Entry(
-            toolbar_inner, textvariable=self.log_filter_var, style="Modern.TEntry", width=28,
-        )
+        filter_entry = RoundEntry(toolbar_inner, textvariable=self.log_filter_var, width=240)
         filter_entry.pack(side=tk.LEFT, padx=(0, 8))
         filter_entry.bind("<Return>", lambda _event: self.render_log())
         filter_entry.bind("<KeyRelease>", lambda _event: self.render_log())
-        ttk.Button(
-            toolbar_inner, text="Очистить", command=self.clear_log, style="TButton",
-        ).pack(side=tk.LEFT, padx=(0, 12))
-        ttk.Button(
-            toolbar_inner, text="Открыть файл лога", command=self.open_log_file, style="TButton",
-        ).pack(side=tk.LEFT, padx=(0, 12))
+        make_button(
+            toolbar_inner, "Очистить", self.clear_log, "TButton", height=38, padx=15,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        make_button(
+            toolbar_inner, "Открыть файл лога", self.open_log_file, "TButton", height=38, padx=15,
+        ).pack(side=tk.LEFT, padx=(0, 14))
+        path_text = str(LOG_PATH)
+        if len(path_text) > 52:
+            path_text = "…" + path_text[-51:]
         tk.Label(
-            toolbar_inner, text=str(LOG_PATH), bg=UI_SURFACE, fg=UI_MUTED, font=("Consolas", 9),
+            toolbar_inner, text=path_text, bg=UI_SURFACE, fg=UI_MUTED, font=("Consolas", 9),
         ).pack(side=tk.LEFT)
 
         log_card = make_card(parent)
